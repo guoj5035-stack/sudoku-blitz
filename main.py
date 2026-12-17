@@ -221,12 +221,16 @@ def init_state(puz):
     cols = [0] * 9
     boxes = [0] * 9
     empties = 0
+    conflict = False
     for i, v in enumerate(puz):
         if v == 46:
             grid[i] = 0
             empties += 1
         else:
             bit = 1 << (v - 49)
+            if rows[ROW[i]] & bit or cols[COL[i]] & bit \
+                    or boxes[BOX[i]] & bit:
+                conflict = True
             rows[ROW[i]] |= bit
             cols[COL[i]] |= bit
             boxes[BOX[i]] |= bit
@@ -256,21 +260,28 @@ def init_state(puz):
                         if cand[cc] != bit:
                             q_append(cc << 9 | bit)
                         break
-    return grid, cand, counts, empties, q
+    return grid, cand, counts, empties, q, conflict
 
 
 def solve_puzzle(puz):
+    if 48 in puz:
+        puz = puz.replace(b'0', b'.')
     if b'.' not in puz:
         return bytes(puz)
     # Digit order can make search explode on rare hard puzzles; cap the
     # guess nodes per ordering and restart with another ordering.
+    # Unsolvable or conflicting givens return the puzzle unchanged
+    # (one 81-char line) instead of crashing the whole batch.
     for order, cap in ((0, 600), (1, 600), (2, 1 << 30)):
-        grid, cand, counts, empties, q = init_state(puz)
+        grid, cand, counts, empties, q, conflict = init_state(puz)
+        if conflict:
+            return bytes(puz)
         try:
-            return bytes(solve(grid, cand, counts, empties, q,
-                               order, [cap]))
+            r = solve(grid, cand, counts, empties, q, order, [cap])
         except Restart:
             continue
+        return bytes(r) if r is not None else bytes(puz)
+    return bytes(puz)
 
 
 def main():
